@@ -1,0 +1,9 @@
+# Prisma engine требует OpenSSL; в slim-образах его нет по умолчанию
+FROM node:20-bookworm-slim
+RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY packages/db/package.json packages/db/
+COPY packages/db/prisma packages/db/prisma
+RUN cd packages/db && npm install
+ENV PATH="/app/packages/db/node_modules/.bin:$PATH"
+CMD ["sh", "-c", "cd /app/packages/db && prisma migrate deploy"]

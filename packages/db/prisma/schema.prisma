@@ -1,0 +1,240 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  MASTER
+  CLIENT
+}
+
+enum ServiceScope {
+  GLOBAL
+  BRANCH
+  MASTER
+}
+
+enum BookingStatus {
+  CREATED
+  CANCELLED_BY_CLIENT
+  CANCELLED_BY_MASTER
+  RESCHEDULED
+  DONE
+  NO_SHOW
+}
+
+enum ConfirmationStatus {
+  NOT_REQUIRED
+  WAITING
+  CONFIRMED
+  DECLINED
+  NO_RESPONSE
+}
+
+enum RetentionStep {
+  FOLLOWUP_1
+  N1
+  N2
+  M1
+  M2
+}
+
+enum RetentionEventStatus {
+  PLANNED
+  SENT
+  CANCELLED
+}
+
+model User {
+  id          String   @id @default(cuid())
+  telegramId  BigInt   @unique @map("telegram_id")
+  role        UserRole @default(CLIENT)
+  displayName String?  @map("display_name")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  masterProfile Master?
+  clientContext ClientContext?
+  bookingsAsClient Booking[] @relation("ClientBookings")
+
+  @@map("users")
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  title     String
+  address   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  masters  Master[]
+  services Service[]
+
+  @@map("branches")
+}
+
+model Master {
+  id                 String    @id @default(cuid())
+  userId             String    @unique @map("user_id")
+  branchId           String?   @map("branch_id")
+  publicName         String    @map("public_name")
+  isActive           Boolean   @default(true) @map("is_active")
+  monthlyFeeRub      Int?      @map("monthly_fee_rub")
+  subscriptionEndsAt DateTime? @db.Date @map("subscription_ends_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch           Branch?            @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  services         Service[]
+  scheduleRules    ScheduleRule[]
+  scheduleExceptions ScheduleException[]
+  bookings         Booking[]
+  referralLinks    ReferralLink[]
+
+  @@map("masters")
+}
+
+model Service {
+  id           String       @id @default(cuid())
+  title        String
+  durationMin  Int          @map("duration_min")
+  price        Int
+  scope        ServiceScope @default(MASTER)
+  masterId     String?      @map("master_id")
+  branchId     String?      @map("branch_id")
+  isActive     Boolean      @default(true) @map("is_active")
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  master          Master?          @relation(fields: [masterId], references: [id], onDelete: Cascade)
+  branch          Branch?          @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  bookings        Booking[]
+  bookingServices BookingService[]
+
+  @@map("services")
+}
+
+model ScheduleRule {
+  id           String   @id @default(cuid())
+  masterId     String   @map("master_id")
+  dayOfWeek    Int      @map("day_of_week")
+  startTime    String   @map("start_time")
+  endTime      String   @map("end_time")
+  slotStepMin  Int      @map("slot_step_min")
+  breakStart   String?  @map("break_start")
+  breakEnd     String?  @map("break_end")
+  isActive     Boolean  @default(true) @map("is_active")
+
+  master Master @relation(fields: [masterId], references: [id], onDelete: Cascade)
+
+  @@unique([masterId, dayOfWeek])
+  @@map("schedule_rules")
+}
+
+model ScheduleException {
+  id              String   @id @default(cuid())
+  masterId        String   @map("master_id")
+  date            DateTime @db.Date
+  isDayOff        Boolean  @map("is_day_off")
+  customStartTime String?  @map("custom_start_time")
+  customEndTime   String?  @map("custom_end_time")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  master Master @relation(fields: [masterId], references: [id], onDelete: Cascade)
+
+  @@unique([masterId, date])
+  @@map("schedule_exceptions")
+}
+
+model Booking {
+  id                 String             @id @default(cuid())
+  clientUserId       String             @map("client_user_id")
+  masterId           String             @map("master_id")
+  branchId           String?            @map("branch_id")
+  serviceId          String             @map("service_id")
+  startAt            DateTime           @map("start_at")
+  endAt              DateTime           @map("end_at")
+  status             BookingStatus      @default(CREATED)
+  confirmationStatus ConfirmationStatus @default(NOT_REQUIRED) @map("confirmation_status")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  clientUser      User             @relation("ClientBookings", fields: [clientUserId], references: [id], onDelete: Cascade)
+  master          Master           @relation(fields: [masterId], references: [id], onDelete: Cascade)
+  service         Service          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  bookingServices BookingService[]
+
+  retentionEvents RetentionEvent[]
+
+  @@map("bookings")
+}
+
+model BookingService {
+  id        String  @id @default(cuid())
+  bookingId String  @map("booking_id")
+  serviceId String  @map("service_id")
+  order     Int     @default(0)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  @@unique([bookingId, order])
+  @@map("booking_services")
+}
+
+model ReferralLink {
+  id         String    @id @default(cuid())
+  code       String    @unique
+  masterId   String    @map("master_id")
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  usageCount Int       @default(0) @map("usage_count")
+
+  master Master @relation(fields: [masterId], references: [id], onDelete: Cascade)
+
+  @@map("referral_links")
+}
+
+model ClientContext {
+  id              String   @id @default(cuid())
+  clientUserId    String   @unique @map("client_user_id")
+  currentMasterId String?  @map("current_master_id")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  clientUser User @relation(fields: [clientUserId], references: [id], onDelete: Cascade)
+
+  @@map("client_contexts")
+}
+
+model IdempotencyKey {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("idempotency_keys")
+}
+
+model RetentionEvent {
+  id        String              @id @default(cuid())
+  bookingId String             @map("booking_id")
+  step      RetentionStep
+  plannedAt DateTime           @map("planned_at")
+  sentAt    DateTime?          @map("sent_at")
+  status    RetentionEventStatus @default(PLANNED)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("retention_events")
+}
+
+model Settings {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String
+
+  @@map("settings")
+}

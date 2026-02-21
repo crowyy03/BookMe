@@ -1,0 +1,20 @@
+# Prisma engine требует glibc + OpenSSL (в Alpine нет libssl.so.1.1)
+FROM node:20-bookworm-slim
+RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json* tsconfig.base.json ./
+COPY packages/db/package.json packages/db/prisma packages/db/
+COPY packages/core/package.json packages/core/
+COPY packages/ui/package.json packages/ui/
+COPY apps/client-bot/package.json apps/client-bot/
+RUN npm install
+COPY packages/db packages/db
+COPY packages/core packages/core
+COPY packages/ui packages/ui
+COPY apps/client-bot apps/client-bot
+RUN cd packages/db && npx prisma generate && npm run build
+RUN cd packages/core && npm run build
+RUN cd packages/ui && npm run build
+RUN cd apps/client-bot && npm run build
+ENV NODE_ENV=production
+CMD ["node", "apps/client-bot/dist/index.js"]

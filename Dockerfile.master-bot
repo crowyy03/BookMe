@@ -1,0 +1,18 @@
+FROM node:20-alpine
+WORKDIR /app
+COPY package.json package-lock.json* ./
+COPY packages/db/package.json packages/db/prisma packages/db/
+COPY packages/core/package.json packages/core/
+COPY packages/ui/package.json packages/ui/
+COPY apps/master-bot/package.json apps/master-bot/
+RUN npm install
+COPY packages/db packages/db
+COPY packages/core packages/core
+COPY packages/ui packages/ui
+COPY apps/master-bot apps/master-bot
+RUN cd packages/db && npx prisma generate && npm run build
+RUN cd packages/core && npm run build
+RUN cd packages/ui && npm run build
+RUN cd apps/master-bot && npm run build
+ENV NODE_ENV=production
+CMD ["node", "apps/master-bot/dist/index.js"]
